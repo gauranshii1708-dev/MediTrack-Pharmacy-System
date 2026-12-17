@@ -29,6 +29,76 @@ def get_count(cursor, table_name):
     cursor.execute(f"SELECT COUNT(*) FROM `{table_name}`")
     result = cursor.fetchone()
     return result[0] if result else 0
+def create_sale(mydb, customer_id, batch_id, quantity, payment_method):
+    if quantity <= 0:
+        raise ValueError("Quantity must be greater than zero.")
+
+    cursor = mydb.cursor()
+
+    try:
+        mydb.start_transaction()
+
+        cursor.execute("""
+            SELECT quantity, expiry_date
+            FROM Stock_Batches
+            WHERE batch_id = %s
+            FOR UPDATE
+        """, (batch_id,))
+
+        batch = cursor.fetchone()
+
+        if batch is None:
+            raise ValueError("Selected stock batch does not exist.")
+
+        available_stock, expiry_date = batch
+
+        if available_stock < quantity:
+            raise ValueError("Insufficient stock available.")
+
+        if expiry_date is not None and expiry_date < date.today():
+            raise ValueError("Medicine batch has expired.")
+
+        cursor.execute("""
+            SELECT m.price
+            FROM Stock_Batches sb
+            JOIN Medicines m ON sb.medicine_id = m.medicine_id
+            WHERE sb.batch_id = %s
+        """, (batch_id,))
+
+        price = cursor.fetchone()[0]
+
+        cursor.execute("""
+            INSERT INTO Sales
+            (customer_id, sale_date, payment_method)
+            VALUES (%s, %s, %s)
+        """, (customer_id, date.today(), payment_method))
+
+        sale_id = cursor.lastrowid
+
+        cursor.execute("""
+            INSERT INTO Sale_Items
+            (sale_id, batch_id, quantity, unit_price)
+            VALUES (%s, %s, %s, %s)
+        """, (sale_id, batch_id, quantity, price))
+
+        cursor.execute("""
+            UPDATE Stock_Batches
+            SET quantity = quantity - %s
+            WHERE batch_id = %s AND quantity >= %s
+        """, (quantity, batch_id, quantity))
+
+        if cursor.rowcount != 1:
+            raise ValueError("Stock update failed. Please try again.")
+
+        mydb.commit()
+        return sale_id, float(price) * quantity
+
+    except Exception:
+        mydb.rollback()
+        raise
+
+    finally:
+        cursor.close()
 
 
 def find_column(dataframe, possible_names):
@@ -244,18 +314,117 @@ else:
                     st.error("Could not load Stock_Batches. Check that the table exists.")
                     st.code(str(e))
 
-            # ---------------- SALES ----------------
+        # ---------------- SALES ----------------
             elif menu == "View Sales":
                 st.header("💰 Sales Management")
+
                 try:
-                    df = fetch_dataframe(cursor, "SELECT * FROM Sales")
+                    st.subheader("Create New Sale")
+
+                    cursor.execute("""
+                        SELECT customer_id, customer_name
+                        FROM Customers
+                        ORDER BY customer_name
+                    """)
+                    customers = cursor.fetchall()
+
+                    cursor.execute("""
+                        SELECT
+                            sb.batch_id,
+                            m.medicine_name,
+                            sb.batch_no,
+                            sb.quantity,
+                            sb.expiry_date,
+                            m.price
+                        FROM Stock_Batches sb
+                        JOIN Medicines m
+                            ON sb.medicine_id = m.medicine_id
+                        WHERE sb.quantity > 0
+                        ORDER BY m.medicine_name
+                    """)
+                    batches = cursor.fetchall()
+
+                    if not customers:
+                        st.warning("Please add a customer first.")
+
+                    elif not batches:
+                        st.warning("No available stock batches.")
+
+                    else:
+                        customer_options = {
+                            f"{name} (ID: {cid})": cid
+                            for cid, name in customers
+                        }
+
+                        selected_customer = st.selectbox(
+                            "Select Customer",
+                            list(customer_options.keys())
+                        )
+
+                        batch_options = {
+                            (
+                                f"{medicine} | Batch: {batch_no} | "
+                                f"Stock: {stock} | Price: ₹{price}"
+                            ): batch_id
+                            for batch_id, medicine, batch_no,
+                            stock, expiry, price in batches
+                        }
+
+                        selected_batch = st.selectbox(
+                            "Select Medicine Batch",
+                            list(batch_options.keys())
+                        )
+
+                        quantity = st.number_input(
+                            "Sale Quantity",
+                            min_value=1,
+                            step=1
+                        )
+
+                        payment_method = st.selectbox(
+                            "Payment Method",
+                            ["Cash", "UPI", "Card"]
+                        )
+
+                        if st.button("Complete Sale"):
+                            try:
+                                sale_id, total = create_sale(
+                                    mydb,
+                                    customer_options[selected_customer],
+                                    batch_options[selected_batch],
+                                    int(quantity),
+                                    payment_method
+                                )
+
+                                st.success(
+                                    f"Sale completed! Sale ID: {sale_id}"
+                                )
+                                st.success(f"Total Amount: ₹{total:.2f}")
+                                st.info("Stock has been automatically reduced.")
+
+                            except ValueError as e:
+                                st.error(str(e))
+
+                            except mysql.connector.Error as e:
+                                st.error("Sale could not be completed.")
+                                st.code(str(e))
+
+                    st.divider()
+                    st.subheader("Sales Records")
+
+                    df = fetch_dataframe(
+                        cursor,
+                        "SELECT * FROM Sales ORDER BY sale_id DESC"
+                    )
+
                     if not df.empty:
                         st.dataframe(df, use_container_width=True)
                         st.success(f"Total Sales Records: {len(df)}")
                     else:
                         st.info("No sales records found.")
+
                 except mysql.connector.Error as e:
-                    st.error("Could not load Sales. Check that the Sales table exists.")
+                    st.error("Sales section could not be loaded.")
                     st.code(str(e))
 
     except mysql.connector.Error as e:
