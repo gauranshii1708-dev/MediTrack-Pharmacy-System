@@ -205,11 +205,14 @@ else:
     mydb = None
     cursor = None
     try:
-        mydb = mysql.connector.connect(
-            host="localhost",
-            user="root",
-            password=password,
-            database="PharmacyDB"
+       mydb = mysql.connector.connect(
+    host=st.secrets["connections"]["mysql"]["host"],
+    port=st.secrets["connections"]["mysql"]["port"],
+    user=st.secrets["connections"]["mysql"]["username"],
+    password=st.secrets["connections"]["mysql"]["password"],
+    database=st.secrets["connections"]["mysql"]["database"],
+    ssl_verify_cert=False
+)
         )
 
         if mydb.is_connected():
