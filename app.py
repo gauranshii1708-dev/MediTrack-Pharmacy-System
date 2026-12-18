@@ -213,7 +213,6 @@ else:
     database=st.secrets["connections"]["mysql"]["database"],
     ssl_verify_cert=False
 )
-        )
 
         if mydb.is_connected():
             st.sidebar.success("Database Connected Successfully!")
