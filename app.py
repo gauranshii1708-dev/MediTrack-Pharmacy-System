@@ -202,21 +202,23 @@ def show_alerts(cursor, show_tables=True):
 if not password:
     st.info("Please enter your MySQL password in the sidebar.")
 else:
+    
     mydb = None
     cursor = None
     try:
-       mydb = mysql.connector.connect(
-    host=st.secrets["connections"]["mysql"]["host"],
-    port=st.secrets["connections"]["mysql"]["port"],
-    user=st.secrets["connections"]["mysql"]["username"],
-    password=st.secrets["connections"]["mysql"]["password"],
-    database=st.secrets["connections"]["mysql"]["database"],
-    ssl_verify_cert=False
-)
+        mydb = mysql.connector.connect(
+            host=st.secrets["connections"]["mysql"]["host"],
+            port=int(st.secrets["connections"]["mysql"]["port"]),
+            user=st.secrets["connections"]["mysql"]["username"],
+            password=st.secrets["connections"]["mysql"]["password"],
+            database=st.secrets["connections"]["mysql"]["database"],
+            ssl_verify_cert=False
+        )
 
         if mydb.is_connected():
             st.sidebar.success("Database Connected Successfully!")
             cursor = mydb.cursor()
+
 
             # ---------------- HOME DASHBOARD ----------------
             if menu == "Home":
